@@ -81,6 +81,7 @@ struct Voice {
     double  noteFreq  = 440.0;
     double  velocity  = 1.0;
     double  pitchBend = 1.0;   // frequency multiplier from pitch bend
+    double  modWheel  = 0.0;   // CC1 0-1: extra vibrato depth
     int     channel   = -1;
     int     note      = -1;
     bool    active    = false;
@@ -117,13 +118,23 @@ public:
 
 private:
     Voice  voices_[MAX_VOICES];
-    int    program_[NUM_CHANNELS];
-    double volume_ [NUM_CHANNELS];
-    double pan_    [NUM_CHANNELS];   // -1 left … +1 right
-    double bend_   [NUM_CHANNELS];   // pitch-bend multiplier
+    int    program_   [NUM_CHANNELS];
+    double volume_    [NUM_CHANNELS];   // CC7  channel volume   0-1
+    double expression_[NUM_CHANNELS];   // CC11 expression       0-1
+    double pan_       [NUM_CHANNELS];   // -1 left … +1 right
+    double modWheel_  [NUM_CHANNELS];   // CC1  mod wheel         0-1
+    double bend_      [NUM_CHANNELS];   // pitch-bend multiplier
+    double bendRange_ [NUM_CHANNELS];   // pitch-bend range in semitones (RPN 0,0)
+    int    rpnMsb_    [NUM_CHANNELS];   // selected RPN, 0x7F = none
+    int    rpnLsb_    [NUM_CHANNELS];
+
+    // Adaptive-loudness (upward compressor) state, persists across blocks.
+    double agcEnv_  = 0.0;   // signal-level detector (linear amplitude)
+    double agcGain_ = 1.0;   // smoothed makeup gain currently applied
 
     Voice* allocVoice(int ch, int note);
     Voice* findVoice (int ch, int note);
+    void   applyBend (int ch);
 };
 
 } // namespace mb

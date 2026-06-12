@@ -117,6 +117,27 @@ Per operator:
 
 LFO (`lfoRate` Hz, `lfoDepth` semitones) adds vibrato to strings/flute.
 
+### MIDI controllers
+
+`FMSynth::controlChange` / `pitchBend` apply the controllers the library
+actually uses:
+
+- **CC7 Volume × CC11 Expression** — multiplied to set per-channel loudness
+  (expression carries the phrase-level crescendos/swells).
+- **CC10 Pan** — equal-ish power L/R placement.
+- **CC1 Mod wheel** — adds live vibrato (5 Hz default if the patch has no
+  intrinsic LFO).
+- **Pitch bend** — range comes from RPN (0,0) data entry (CC101/100 + CC6/38);
+  defaults to ±2 semitones when the file sets none.
+
+### Adaptive loudness
+
+`FMSynth::render` runs an upward compressor before the tanh limiter: it adds
+makeup gain only below a threshold (≈ −14 dBFS), so loud material is untouched
+while pianissimo passages are lifted toward audibility. Detection uses a
+fast-attack / slow-release envelope and slow gain ballistics (faster down than
+up) so it rides over note gaps without pumping; true silence is not amplified.
+
 ### Adding a track
 
 1. Obtain a `.mid` file.

@@ -15,6 +15,8 @@ inline const char* BGREEN = "\033[92m";
 inline const char* GREY   = "\033[90m";
 
 inline const char* CLEAR_SCREEN = "\033[2J\033[H";
+inline const char* HOME         = "\033[H";   // cursor to top-left, no clear
+inline const char* CLEAR_DOWN   = "\033[0J";  // erase from cursor to end of screen
 inline const char* HIDE_CURSOR  = "\033[?25l";
 inline const char* SHOW_CURSOR  = "\033[?25h";
 
