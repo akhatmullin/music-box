@@ -75,7 +75,11 @@ static void printSep() {
 }
 
 static void printHeader(const std::string& breadcrumb = "") {
-    printf("%s", CLEAR_SCREEN);
+    // Redraw in place: home the cursor and overwrite the previous frame rather
+    // than clearing the screen. A per-frame \033[2J blanks the terminal before
+    // the repaint lands, which reads as a flicker (most visible on the Now
+    // Playing screen, redrawn ~12×/s). printFooter() erases any leftover tail.
+    printf("%s", HOME);
     printf("%s%s", CYAN, TL);
     for (int i = 0; i < BOX_W; ++i) printf("%s", H);
     printf("%s\n", TR);
@@ -112,7 +116,13 @@ static void printFooter(const std::string& hint) {
 
     printf("%s%s", CYAN, BL);
     for (int i = 0; i < BOX_W; ++i) printf("%s", H);
-    printf("%s%s\n", BR, RESET);
+    printf("%s%s", BR, RESET);
+
+    // Erase any rows left over from a previous, taller frame (e.g. a long track
+    // list giving way to the Now Playing screen). No trailing newline, so the
+    // box never scrolls a full-height terminal and HOME stays aligned.
+    printf("%s", CLEAR_DOWN);
+    fflush(stdout);   // emit the whole frame as one write → no partial repaint
 }
 
 // ---------------------------------------------------------------------------
@@ -130,7 +140,15 @@ Menu::Menu(const std::string& midiRoot) {
 
 void Menu::run() {
     enableRawMode();
-    printf("%s", HIDE_CURSOR);
+
+    // Fully buffer stdout so each frame is flushed (in printFooter) as a single
+    // write instead of trickling out line by line — the other half of a
+    // flicker-free repaint. Clear the screen exactly once up front; every later
+    // frame just homes and overwrites.
+    static char outBuf[1 << 16];
+    setvbuf(stdout, outBuf, _IOFBF, sizeof(outBuf));
+
+    printf("%s%s", HIDE_CURSOR, CLEAR_SCREEN);
 
     drawCategories();
 
@@ -152,6 +170,7 @@ void Menu::run() {
     printf("%s", SHOW_CURSOR);
     disableRawMode();
     printf("%s\n  %sBye!%s\n", CLEAR_SCREEN, CYAN, RESET);
+    fflush(stdout);
 }
 
 // ---------------------------------------------------------------------------

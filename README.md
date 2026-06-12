@@ -21,7 +21,9 @@ A cross-platform CLI music player that synthesizes iconic movie, TV, and video g
 - **FM synthesis engine** — 2-operator phase modulation, 24-voice polyphony, 16 MIDI channels
 - **General MIDI support** — 128 programs mapped to 15 FM patch families (piano, strings, brass, pluck, …)
 - **Real-time MIDI playback** — reads standard `.mid` files directly; no pre-rendering step
+- **Expressive controllers** — channel volume (CC7), expression dynamics (CC11), pan (CC10), mod-wheel vibrato (CC1), and pitch bend with per-channel RPN range
 - **ADSR envelopes** per operator, vibrato LFO for strings and flute
+- **Adaptive loudness** — an upward compressor keeps quiet passages audible without flattening accents or crescendos
 - **Cross-platform** — macOS, Linux, Windows (PortAudio handles the audio backend)
 - **Zero dependencies to install** — PortAudio is fetched and built automatically by CMake
 
@@ -123,7 +125,9 @@ src/
                  └─ PortAudio callback
                        ├─ dispatch MIDI events → FMSynth
                        └─ FMSynth::render()
-                             └─ Voice::tick() × 24
+                             ├─ Voice::tick() × 24  (× CC7 volume × CC11 expression, panned)
+                             ├─ upward compressor   (lift quiet passages)
+                             └─ tanh limiter        (soft-clip safety)
                                    └─ float32 stereo PCM → speakers
 ```
 
@@ -181,7 +185,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for how to add tracks or improve the synt
 
 ## MIDI
 
-[Mark Headrick's General MIDI Page](https://www.markheadrick.com/midi.php)
+ - [Mark Headrick's General MIDI Page](https://www.markheadrick.com/midi.php)
+ - [Online Sequencer](https://onlinesequencer.net/)
 
 ## Author
 

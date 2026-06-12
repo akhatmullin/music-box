@@ -86,8 +86,14 @@ class MidiInfo:
 
 def _ensure_ch(info, ch):
     if ch not in info.channels:
+        # 'muted_notes' counts note-ons fired while CC7==0. The player applies
+        # CC7 live every render block (not latched at note-on), so such a note
+        # becomes audible the moment CC7 rises again — it only loses its attack
+        # transient. 'unmuted_after' records whether CC7 ever returned above 0,
+        # which is what separates a cosmetic fade-in from a truly silent note.
         info.channels[ch] = {'programs': set(), 'vol': 100, 'pan': 64,
-                             'notes': 0, 'muted_notes': 0}
+                             'notes': 0, 'muted_notes': 0,
+                             'unmuted_after_mute': False, 'expression': False}
 
 
 def _parse_track(data, start, end, info):
@@ -167,8 +173,12 @@ def _parse_track(data, start, end, info):
                 _ensure_ch(info, ch)
                 if cc == 7:
                     info.channels[ch]['vol'] = val
+                    if val > 0 and info.channels[ch]['muted_notes'] > 0:
+                        info.channels[ch]['unmuted_after_mute'] = True
                 elif cc == 10:
                     info.channels[ch]['pan'] = val
+                elif cc == 11:
+                    info.channels[ch]['expression'] = True
                 elif cc in (120, 123):
                     pass  # all-notes-off, expected
             elif cmd == 0xC:
@@ -290,18 +300,27 @@ def report(path, info, midi_root):
         else:
             prog_str = f'0 {DIM}(Piano → kPiano, default){RESET}'
 
+        # A muted note is only truly lost if CC7 never rises again afterwards;
+        # otherwise the live-applied volume brings it back (minus its attack).
+        recovered = c['unmuted_after_mute'] and vol > 0
+        expr_tag  = f' {_color("[expr]", CYAN)}' if c['expression'] else ''
+
         vol_flag = f' {_color("← SILENT (final vol=0)", RED)}' if vol == 0 else (
                    f' {_color("← QUIET", YELLOW)}' if vol < 30 else '')
-        mute_flag = (f' {_color(f"← {muted} notes played while muted", YELLOW)}'
-                     if muted > 0 else '')
+        if muted > 0 and not recovered:
+            mute_flag = f' {_color(f"← {muted} notes inaudible (CC7=0, never restored)", YELLOW)}'
+        elif muted > 0:
+            mute_flag = f' {_color(f"({muted} fade-in notes start at CC7=0)", DIM)}'
+        else:
+            mute_flag = ''
 
         print(f'    ch{ch:2d}  vol={vol:>3}  pan={pan:>3}  notes={notes:>4}  '
-              f'prog={prog_str}{vol_flag}{mute_flag}')
+              f'prog={prog_str}{expr_tag}{vol_flag}{mute_flag}')
 
         if vol == 0:
             info.warnings.append(f'ch{ch}: final CC7=0, channel will be permanently silent')
-        if muted > 0:
-            info.warnings.append(f'ch{ch}: {muted} note(s) fired while CC7=0 — will be inaudible')
+        if muted > 0 and not recovered:
+            info.warnings.append(f'ch{ch}: {muted} note(s) fired while CC7=0 and never restored — inaudible')
 
     for w in info.warnings:
         print(f'    {_color("WARN", YELLOW)}: {w}')
