@@ -40,7 +40,7 @@ CMake 3.20+ and git must be in `PATH`.
 ## Build
 Clone the repo to get the source code
 ```bash
-git clone https://github.com/alexeykhatmullin/music-box.git
+git clone https://github.com/akhatmullin/music-box.git
 ```
 then go to the project directory
 ```bash
