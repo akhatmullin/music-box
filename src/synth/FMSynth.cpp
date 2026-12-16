@@ -6,7 +6,8 @@
 
 namespace mb {
 
-static constexpr double kTwoPi = 2.0 * M_PI;
+// Spelled out: M_PI is not standard C++ (MSVC only defines it with _USE_MATH_DEFINES).
+static constexpr double kTwoPi = 6.283185307179586476925286766559;
 
 // ---------------------------------------------------------------------------
 // Voice
