@@ -38,7 +38,7 @@ midi/
 
 ```bash
 cmake --build build --parallel
-./build/MusicBox
+./build/music-box
 ```
 
 Navigate to your track and listen. If it sounds wrong, see "Tuning patches" below.
@@ -126,7 +126,7 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 # Rebuild after changes
 cmake --build build --parallel
 
-./build/MusicBox
+./build/music-box
 ```
 
 Release build:
