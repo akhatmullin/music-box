@@ -20,7 +20,7 @@ samples. Programmatic synthesis is a core feature, not an implementation detail.
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5
 cmake --build build --parallel
-./build/MusicBox
+./build/music-box
 ```
 
 Debug build:
@@ -55,6 +55,11 @@ src/
     ├── Terminal.h/cpp       # Raw mode (termios/Win32), non-blocking key read
     ├── Menu.h               # Menu class declaration
     └── Menu.cpp             # 4-screen TUI: Categories → Franchises → Tracks → NowPlaying
+
+install.sh                   # macOS/Linux installer: install / update / --uninstall
+install.ps1                  # Windows installer (Start Menu, PATH, Settings > Apps entry)
+.github/workflows/build.yml  # CI: build + installer tests on all OSes; on v* tags,
+                             # attaches binaries + SHA256SUMS.txt to the GitHub Release
 
 midi/                        # Committed MIDI track library
 ├── Movies/
@@ -137,6 +142,19 @@ makeup gain only below a threshold (≈ −14 dBFS), so loud material is untouch
 while pianissimo passages are lifted toward audibility. Detection uses a
 fast-attack / slow-release envelope and slow gain ballistics (faster down than
 up) so it rides over note gaps without pumping; true silence is not amplified.
+
+### Releasing a version
+
+1. Bump `project(music-box VERSION x.y.z)` in `CMakeLists.txt` (the binary's
+   `--version` comes from it).
+2. Merge to `main`, then tag `vx.y.z` on the merge commit and push the tag.
+3. CI builds `music-box-{macos-universal,linux-x86_64,linux-arm64}.tar.gz` and
+   `music-box-windows-x64.zip` and attaches them, plus `SHA256SUMS.txt`, to the
+   release. The installers download `releases/latest/download/<asset>`, so asset
+   names must not change.
+
+The binary finds its library at `<exe dir>/midi`, then
+`<exe dir>/../share/music-box/midi`, then `./midi`.
 
 ### Adding a track
 

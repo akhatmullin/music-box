@@ -1,0 +1,158 @@
+# Builds Music Box on macOS, Linux and Windows.
+#   • every push to main and every pull request: build + smoke test
+#   • every v* tag: also package the binaries and attach them to the
+#     GitHub Release for that tag (creating the release if needed).
+#
+# Asset names carry no version, so the installers can always fetch
+#   https://github.com/akhatmullin/music-box/releases/latest/download/<asset>
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.asset }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            asset: music-box-macos-universal.tar.gz
+            # quoted: the ';' would otherwise end the shell command
+            cmake_args: '"-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64" -DCMAKE_OSX_DEPLOYMENT_TARGET=10.15'
+          - os: ubuntu-22.04
+            asset: music-box-linux-x86_64.tar.gz
+          - os: ubuntu-22.04-arm
+            asset: music-box-linux-arm64.tar.gz
+          - os: windows-2022
+            asset: music-box-windows-x64.zip
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ALSA headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+
+      - name: Configure
+        shell: bash
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release "-DCMAKE_POLICY_VERSION_MINIMUM=3.5" ${{ matrix.cmake_args }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Package
+        shell: bash
+        run: |
+          rm -rf stage && mkdir -p stage/music-box
+          cmake --install build --config Release --prefix stage/prefix
+          # Portable layout: binary and midi/ side by side.
+          cp stage/prefix/bin/music-box* stage/music-box/
+          cp -R stage/prefix/share/music-box/midi stage/music-box/midi
+          cp README.md TRACKLIST.md stage/music-box/
+          mkdir -p dist
+          if [[ "${{ matrix.asset }}" == *.zip ]]; then
+            (cd stage && 7z a -tzip "../dist/${{ matrix.asset }}" music-box >/dev/null)
+          else
+            tar -C stage -czf "dist/${{ matrix.asset }}" music-box
+          fi
+          ls -l dist
+
+      - name: Smoke test
+        shell: bash
+        run: |
+          ./stage/music-box/music-box --version
+          ls stage/music-box/midi
+
+      # Serve this job's archive locally and run the real installer against it:
+      # install, update (re-run), launch via the command, uninstall.
+      - name: Test install.sh
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          (cd dist && shasum -a 256 "${{ matrix.asset }}" > SHA256SUMS.txt)
+          python3 -m http.server 8765 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          sleep 2
+          export MUSIC_BOX_DOWNLOAD_BASE=http://127.0.0.1:8765
+          # Default layout for this OS, in a throwaway home folder.
+          export HOME="$RUNNER_TEMP/home" && mkdir -p "$HOME"
+          ./install.sh
+          "$HOME/.local/bin/music-box" --version
+          if [ "$RUNNER_OS" = macOS ]; then
+            test -x "$HOME/Applications/Music Box/music-box"
+            test -d "$HOME/Applications/Music Box/midi/Movies"
+          else
+            test -d "$HOME/.local/share/music-box/midi/Movies"
+          fi
+          ./install.sh | grep "already up to date"
+          ./install.sh --uninstall
+          test ! -e "$HOME/.local/bin/music-box" && test ! -L "$HOME/.local/bin/music-box"
+          test ! -e "$HOME/Applications/Music Box"
+          test ! -e "$HOME/.local/share/music-box"
+          # --prefix uses the standard layout on every OS.
+          ./install.sh --prefix "$RUNNER_TEMP/mb"
+          "$RUNNER_TEMP/mb/bin/music-box" --version
+          test -d "$RUNNER_TEMP/mb/share/music-box/midi/Movies"
+          ./install.sh --prefix "$RUNNER_TEMP/mb" --uninstall
+          test ! -e "$RUNNER_TEMP/mb/bin/music-box"
+          test ! -e "$RUNNER_TEMP/mb/share/music-box"
+
+      - name: Test install.ps1
+        if: runner.os == 'Windows'
+        shell: powershell   # Windows PowerShell 5.1, what most users have
+        run: |
+          $h = (Get-FileHash -Algorithm SHA256 "dist\${{ matrix.asset }}").Hash.ToLower()
+          Set-Content -Path dist\SHA256SUMS.txt -Value "$h  ${{ matrix.asset }}"
+          Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','dist' -WindowStyle Hidden
+          Start-Sleep 3
+          $env:MUSIC_BOX_DOWNLOAD_BASE = "http://127.0.0.1:8765"
+          Get-Content .\install.ps1 -Raw | Invoke-Expression          # same as `irm ... | iex`
+          $exe = "$env:LOCALAPPDATA\Programs\Music Box\music-box.exe"
+          & $exe --version
+          if (-not (Test-Path "$env:LOCALAPPDATA\Programs\Music Box\midi")) { throw "midi missing" }
+          if (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\music-box")) { throw "no Apps entry" }
+          & .\install.ps1                                             # update path
+          & .\install.ps1 -Uninstall
+          if (Test-Path "$env:LOCALAPPDATA\Programs\Music Box") { throw "app dir not removed" }
+          if ([Environment]::GetEnvironmentVariable('Path','User') -like "*Programs\Music Box*") { throw "PATH not cleaned" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum music-box-* > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Attach to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --verify-tag --title "Music Box $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" dist/* --clobber

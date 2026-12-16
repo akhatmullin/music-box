@@ -14,17 +14,33 @@ namespace mb {
 
 #ifdef _WIN32
 
-static DWORD savedMode = 0;
+static DWORD savedMode    = 0;
+static DWORD savedOutMode = 0;
+static UINT  savedOutCP   = 0;
+
+#ifndef ENABLE_VIRTUAL_TERMINAL_PROCESSING
+#define ENABLE_VIRTUAL_TERMINAL_PROCESSING 0x0004
+#endif
 
 void enableRawMode() {
     HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
     GetConsoleMode(h, &savedMode);
     SetConsoleMode(h, savedMode & ~(ENABLE_ECHO_INPUT | ENABLE_LINE_INPUT));
+
+    // The UI is UTF-8 box drawing + ANSI escapes: switch the console to
+    // UTF-8 and turn on VT processing (classic conhost has it off).
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    savedOutCP = GetConsoleOutputCP();
+    SetConsoleOutputCP(CP_UTF8);
+    if (GetConsoleMode(out, &savedOutMode))
+        SetConsoleMode(out, savedOutMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
 }
 
 void disableRawMode() {
     HANDLE h = GetStdHandle(STD_INPUT_HANDLE);
     SetConsoleMode(h, savedMode);
+    SetConsoleMode(GetStdHandle(STD_OUTPUT_HANDLE), savedOutMode);
+    if (savedOutCP) SetConsoleOutputCP(savedOutCP);
 }
 
 int terminalWidth() {
